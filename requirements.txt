@@ -1,0 +1,4 @@
+opencv-python>=4.8,<5   # YuNet face detection + SFace face recognition (cv2.FaceDetectorYN / FaceRecognizerSF)
+ultralytics>=8.0        # YOLOv8 object detection (phone, book, person)
+numpy>=1.24
+pillow>=10.0            # shows camera frames inside the Tkinter window

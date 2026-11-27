@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Proctoring Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm, serious exam-security console that works the moment you press Start
+   IDEA: an invigilator's monitor: live camera with detection boxes beside a running incident log
+   PICTURE: the webcam feed with drawn boxes, and a large score meter that fills towards termination
+   COLOUR and TYPE: deep slate night ground, white ink, green for clear, amber for warnings, red for violations; Space Grotesk + Inter
+   LAYOUT: camera left, score and log right; stacks on phones */
+:root{color-scheme:dark;--bg:#0c1117;--panel:#141b24;--line:#243040;--ink:#eef2f6;--muted:#93a1b3;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;margin:0;line-height:1.1;text-wrap:balance}
+header{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;padding:16px max(4vw,16px);border-bottom:1px solid var(--line)}
+header h1{font-size:clamp(20px,2.4vw,26px)}
+header p{margin:2px 0 0;color:var(--muted);font-size:14px}
+.btns{display:flex;gap:10px;flex-wrap:wrap}
+button{font:600 15px Inter,sans-serif;border:0;border-radius:10px;padding:0 18px;min-height:44px;cursor:pointer;color:#06120a;background:var(--ok)}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.wrap{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:22px;max-width:1240px;margin:0 auto;padding:22px max(4vw,16px) 40px}
+.cam{position:relative;aspect-ratio:4/3;background:#000;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+.cam video,.cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.cam .msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--muted);font-size:15px}
+.badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.badge{font-size:13px;font-weight:600;border-radius:999px;padding:4px 12px;background:var(--panel);border:1px solid var(--line);color:var(--muted)}
+.badge.on{color:#06120a;background:var(--ok);border-color:var(--ok)}
+.badge.alert{color:#fff;background:var(--bad);border-color:var(--bad)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+.score{display:flex;align-items:baseline;gap:10px}
+.score b{font:700 clamp(40px,6vw,56px) "Space Grotesk",sans-serif;line-height:1}
+.score span{color:var(--muted)}
+.meter{height:12px;border-radius:9px;background:#0b1118;margin:12px 0 8px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .3s,background .3s}
+@media (prefers-reduced-motion:reduce){.meter i{transition:none}}
+.risk{font-weight:600}
+.row{display:flex;justify-content:space-between;gap:10px;font-size:14px;color:var(--muted)}
+.row b{color:var(--ink);font-variant-numeric:tabular-nums}
+ol{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto}
+li{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+li:first-child{border-top:0}
+li time{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+li .pts{font-weight:700;white-space:nowrap}
+.empty{color:var(--muted);font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td{padding:5px 0;border-bottom:1px solid var(--line)}td:last-child{text-align:right;font-weight:600;white-space:nowrap}
+.note{color:var(--muted);font-size:13px;margin:10px 0 0}
+.overlay{position:fixed;inset:0;background:rgba(5,8,12,.86);display:none;place-items:center;padding:20px;z-index:9}
+.overlay.show{display:grid}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:28px;max-width:520px;width:100%}
+.card h2{font-size:28px;margin-bottom:10px}
+a{color:inherit}
+@media(max-width:860px){.wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Smart AI-Based Online Proctoring: live demo</h1>
+  <p>Your camera feed is analysed in your browser. Nothing is uploaded or recorded.</p></div>
+  <div class="btns"><button id="start">Start exam session</button><button id="stop" class="ghost" disabled>End session</button></div>
+</header>
+
+<main class="wrap">
+  <section>
+    <div class="cam"><video id="video" playsinline muted></video><canvas id="canvas"></canvas>
+      <div class="msg" id="msg">Press <b>&nbsp;Start exam session&nbsp;</b> and allow camera access.<br>Then try: hold up a phone or a book, let a friend lean in, cover the camera, or switch to another tab.</div></div>
+    <div class="badges" id="badges"></div>
+    <p class="note">Detection models: BlazeFace (faces) and COCO-SSD (phone, book, person) with TensorFlow.js. The full desktop app uses Python, OpenCV, YOLOv8 and face recognition. Code on <a href="https://github.com/vamshi-mudavath/smart-ai-proctoring-system">GitHub</a>.</p>
+  </section>
+  <aside>
+    <div class="panel">
+      <div class="score"><b id="score">0</b><span>/ <span id="limit"></span> suspicious-activity score</span></div>
+      <div class="meter"><i id="bar"></i></div>
+      <div class="row"><span>Risk level</span><b class="risk" id="risk">Low</b></div>
+      <div class="row"><span>Session time</span><b id="clock">00:00</b></div>
+    </div>
+    <div class="panel"><h3 style="font-size:17px;margin-bottom:8px">Violation log</h3><ol id="log"><li class="empty" style="display:block">No violations yet.</li></ol></div>
+    <div class="panel"><h3 style="font-size:17px;margin-bottom:8px">Scoring rules</h3><table id="rules"></table>
+      <p class="note">A violation must persist for several checks to count, and the same violation is counted at most once every 5 seconds. Tab switches count immediately.</p></div>
+  </aside>
+</main>
+
+<div class="overlay" id="over"><div class="card">
+  <h2 id="oTitle"></h2><p id="oText" style="color:var(--muted)"></p><table id="oTable"></table>
+  <div class="btns" style="margin-top:18px"><button id="again">Start a new session</button></div>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.1.0/dist/blazeface.min.js"></script>
+<script>
+{
+const CFG = { weights: { no_face: 2, multiple_faces: 5, phone: 8, book: 4, tab_switch: 6 },
+  cooldown: 5000, limit: 30, confirm: 3, objConf: 0.5 };
+const LABELS = { no_face: "No face visible", multiple_faces: "Multiple people / faces", phone: "Mobile phone detected",
+  book: "Book / notes detected", tab_switch: "Left the exam tab or window" };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+$("limit").textContent = CFG.limit;
+$("rules").innerHTML = Object.entries(CFG.weights).map(([k, w]) => `<tr><td>${LABELS[k]}</td><td>+${w}</td></tr>`).join("") +
+  `<tr><td>Exam ends automatically at</td><td>${CFG.limit}</td></tr>`;
+
+// ---------- scoring (same rules as src/proctor/monitor.py) ----------
+class Monitor {
+  constructor() { this.score = 0; this.terminated = false; this.violations = []; this.streak = {}; this.last = {}; }
+  observe(active, now) {
+    const out = [];
+    if (this.terminated) return out;
+    for (const k of Object.keys(CFG.weights)) {
+      if (active.has(k)) {
+        this.streak[k] = (this.streak[k] || 0) + 1;
+        const need = k === "tab_switch" ? 1 : CFG.confirm;
+        if (this.streak[k] >= need && (this.last[k] === undefined || now - this.last[k] >= CFG.cooldown)) {
+          this.score += CFG.weights[k]; this.last[k] = now;
+          const v = { kind: k, points: CFG.weights[k], total: this.score, time: new Date() };
+          this.violations.push(v); out.push(v);
+          if (this.score >= CFG.limit) { this.terminated = true; break; }
+        }
+      } else this.streak[k] = 0;
+    }
+    return out;
+  }
+  get risk() { const r = this.score / CFG.limit; return r < .34 ? "Low" : r < .67 ? "Medium" : "High"; }
+}
+
+let faceModel, objModel, stream, mon, running = false, started = 0, away = false, timer;
+const video = $("video"), canvas = $("canvas"), ctx = canvas.getContext("2d");
+
+async function loadModels() {
+  if (!faceModel) { $("msg").textContent = "Loading face model…"; faceModel = await blazeface.load(); }
+  if (!objModel) { $("msg").textContent = "Loading object model…"; objModel = await cocoSsd.load({ base: "lite_mobilenet_v2" }); }
+}
+async function start() {
+  $("start").disabled = true;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+  } catch (e) {
+    $("msg").textContent = "Camera access was blocked. Allow the camera for this page and try again."; $("start").disabled = false; return;
+  }
+  video.srcObject = stream; await video.play();
+  try { await loadModels(); } catch (e) {
+    $("msg").textContent = "Could not load the AI models. Check your internet connection and reload."; $("start").disabled = false; return;
+  }
+  $("msg").style.display = "none";
+  mon = new Monitor(); started = Date.now(); running = true; away = document.hidden;
+  $("log").innerHTML = `<li class="empty" style="display:block">No violations yet.</li>`;
+  $("stop").disabled = false; render();
+  timer = setInterval(() => { const s = Math.floor((Date.now() - started) / 1000); $("clock").textContent = `${String(s / 60 | 0).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; }, 500);
+  loop();
+}
+async function loop() {
+  if (!running) return;
+  canvas.width = video.videoWidth || 640; canvas.height = video.videoHeight || 480;
+  const faces = await faceModel.estimateFaces(video, false);
+  const objs = (await objModel.detect(video)).filter(o => o.score >= CFG.objConf);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const box = (x, y, w, h, color, label) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.strokeRect(x, y, w, h);
+    if (label) { ctx.save(); ctx.scale(-1, 1); ctx.fillStyle = color; ctx.font = "600 16px Inter, sans-serif";
+      ctx.fillText(label, -(x + w) + 4, y > 20 ? y - 6 : y + 18); ctx.restore(); }
+  };
+  faces.forEach(f => box(f.topLeft[0], f.topLeft[1], f.bottomRight[0] - f.topLeft[0], f.bottomRight[1] - f.topLeft[1], faces.length === 1 ? "#22c55e" : "#ef4444", faces.length > 1 ? "extra face" : ""));
+  objs.filter(o => o.class === "cell phone" || o.class === "book").forEach(o => box(...o.bbox, "#ef4444", `${o.class} ${Math.round(o.score * 100)}%`));
+  const people = objs.filter(o => o.class === "person").length;
+  const active = new Set();
+  if (faces.length === 0) active.add("no_face");
+  if (faces.length > 1 || people > 1) active.add("multiple_faces");
+  if (objs.some(o => o.class === "cell phone")) active.add("phone");
+  if (objs.some(o => o.class === "book")) active.add("book");
+  if (away) active.add("tab_switch");
+  record(mon.observe(active, Date.now()));
+  badges(active);
+  render();
+  if (mon.terminated) return end(true);
+  setTimeout(loop, 120);
+}
+function record(list) {
+  if (!list.length) return;
+  const log = $("log"); if (log.querySelector(".empty")) log.innerHTML = "";
+  for (const v of list) log.insertAdjacentHTML("afterbegin",
+    `<li><time>${v.time.toLocaleTimeString()}</time><span>${esc(LABELS[v.kind])}</span><span class="pts" style="color:${v.points >= 6 ? "var(--bad)" : "var(--warn)"}">+${v.points}</span></li>`);
+}
+function badges(active) {
+  $("badges").innerHTML = [["no_face", "Face visible", true], ["multiple_faces", "Alone in view", true], ["phone", "No phone", true], ["book", "No books", true], ["tab_switch", "On exam tab", true]]
+    .map(([k, label]) => `<span class="badge ${active.has(k) ? "alert" : "on"}">${active.has(k) ? "✕" : "✓"} ${label}</span>`).join("");
+}
+function render() {
+  const s = mon ? mon.score : 0, pct = Math.min(100, s / CFG.limit * 100), risk = mon ? mon.risk : "Low";
+  const col = risk === "Low" ? "var(--ok)" : risk === "Medium" ? "var(--warn)" : "var(--bad)";
+  $("score").textContent = s; $("bar").style.width = pct + "%"; $("bar").style.background = col;
+  $("risk").textContent = risk; $("risk").style.color = col;
+}
+function end(terminated) {
+  running = false; clearInterval(timer);
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  $("stop").disabled = true; $("start").disabled = false;
+  $("msg").style.display = "grid"; $("msg").textContent = "Session ended.";
+  const counts = {}; mon.violations.forEach(v => counts[v.kind] = (counts[v.kind] || 0) + 1);
+  $("oTitle").textContent = terminated ? "Exam terminated" : "Session ended";
+  $("oTitle").style.color = terminated ? "var(--bad)" : "var(--ok)";
+  $("oText").textContent = terminated ? `The suspicious-activity score reached ${mon.score} (limit ${CFG.limit}), so the exam was ended automatically.`
+    : `Final score ${mon.score} of ${CFG.limit}. Risk level: ${mon.risk}.`;
+  $("oTable").innerHTML = Object.keys(counts).length ? Object.entries(counts).map(([k, c]) => `<tr><td>${LABELS[k]}</td><td>${c}×</td></tr>`).join("")
+    : `<tr><td>No violations recorded</td><td>✓</td></tr>`;
+  $("over").classList.add("show");
+}
+document.addEventListener("visibilitychange", () => { away = document.hidden; });
+window.addEventListener("blur", () => { if (running) away = true; });
+window.addEventListener("focus", () => { away = document.hidden; });
+$("start").addEventListener("click", start);
+$("stop").addEventListener("click", () => mon && end(false));
+$("again").addEventListener("click", () => { $("over").classList.remove("show"); start(); });
+badges(new Set());
+}
+</script>
+</body>
+</html>
