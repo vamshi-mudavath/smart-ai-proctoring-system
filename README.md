@@ -107,4 +107,4 @@ Everything runs locally. No video is stored or uploaded. Only the face embedding
 This is a rebuilt and extended version of our B.Tech academic project at CMR College of Engineering & Technology, Hyderabad, originally developed by **J. Vinayak**, **D. Varaprasad** and **M. Vamshi**.
 
 ---
-**Vamshi Mudavath** · [LinkedIn](https://www.linkedin.com/in/vamshi-mudavath-225277447) · [GitHub](https://github.com/vamshi-mudavath)
+**Vamshi Mudavath** · [LinkedIn](https://www.linkedin.com/in/vamshi-mudavath-) · [GitHub](https://github.com/vamshi-mudavath)
